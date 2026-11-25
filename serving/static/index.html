@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lakehouse Mitigasi Gempa NTT — Kelompok 2 (Lab SKJ)</title>
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- ===================================================================
+         INTERACTIVE STICKY NAVBAR
+         =================================================================== -->
+    <header class="navbar-wrap" id="top-navbar">
+      <div class="container navbar-row">
+        <div class="nav-brand">
+          <div class="brand-mark" aria-hidden="true">K2</div>
+          <div class="brand-text">
+            <div class="brand-title-line">
+              <span class="brand-name">Lakehouse NTT</span>
+              <span class="pill pill-source" id="source-badge">Memuat…</span>
+            </div>
+            <span class="brand-sub">PABD Kelompok 2 · Delta Lake Medallion</span>
+          </div>
+        </div>
+
+        <nav class="nav-links" aria-label="Navigasi Section Dashboard">
+          <a href="#sec-overview" class="nav-link active" data-section="sec-overview">Ringkasan</a>
+          <a href="#sec-map" class="nav-link" data-section="sec-map">Peta Gempa</a>
+          <a href="#sec-gold" class="nav-link" data-section="sec-gold">Panel Gold</a>
+          <a href="#sec-audit" class="nav-link" data-section="sec-audit">Audit &amp; ACID</a>
+          <a href="#sec-history" class="nav-link" data-section="sec-history">History Log</a>
+        </nav>
+
+        <div class="nav-controls">
+          <select id="nav-wilayah-filter" class="nav-select" aria-label="Filter cepat wilayah NTT" title="Filter cepat wilayah NTT">
+            <option value="">Semua Wilayah NTT</option>
+          </select>
+          <select id="nav-layer-filter" class="nav-select" aria-label="Sorot layer Medallion" title="Sorot layer Medallion">
+            <option value="all">Semua Layer</option>
+            <option value="bronze">Layer: Bronze</option>
+            <option value="silver">Layer: Silver</option>
+            <option value="quarantine">Layer: Quarantine</option>
+            <option value="gold">Layer: Gold</option>
+          </select>
+          <button type="button" class="icon-btn" id="btn-density-toggle" title="Toggle tampilan ringkas / lebar" aria-label="Toggle tampilan ringkas">
+            Ringkas
+          </button>
+          <button type="button" class="icon-btn" id="btn-theme-toggle" title="Ganti tema Terang / Gelap" aria-label="Ganti tema warna">
+            Gelap
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-refresh" title="Muat ulang data & log terbaru">
+            Muat Ulang
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Compact Hero Intro (tersembunyi saat ?embed=1) -->
+    <section class="hero-strip" id="hero-strip">
+      <div class="container hero-inner">
+        <div>
+          <div class="hero-tags">
+            <span class="pill pill-accent">Server Lab SKJ · Sub-Path Ready</span>
+            <span class="pill pill-muted">Read-Only Delta Lake</span>
+            <span class="pill pill-muted" id="hero-gate-pill">Gerbang M3: …</span>
+          </div>
+          <h1>Dashboard Lakehouse Mitigasi Gempa NTT</h1>
+          <p>
+            Pemantauan terintegrasi arsitektur Medallion (<code>Bronze → Silver / Quarantine → Gold</code>),
+            peta sebaran titik gempa Indonesia hingga zoom-in Nusa Tenggara Timur, audit ACID <code>_delta_log</code>,
+            dan monitoring riwayat pembaruan data serta kunjungan website.
+          </p>
+        </div>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-accent" id="hero-btn-ntt">Fokus Peta NTT</button>
+          <a class="btn btn-ghost" href="./docs" id="link-api-docs" target="_blank" rel="noopener">OpenAPI Docs</a>
+        </div>
+      </div>
+    </section>
+
+    <main class="container main-content">
+      <!-- Alerts / Disclaimer -->
+      <section class="notice-stack" aria-live="polite">
+        <div class="banner banner-warning hidden" id="partial-banner">
+          <strong>Mode Fallback Ringkasan:</strong>
+          <span id="partial-banner-text"></span>
+        </div>
+        <div class="banner banner-info" id="disclaimer-banner">
+          <strong>Transparansi Data:</strong>
+          <span id="disclaimer-text">
+            Data gempa bumi berasal dari BMKG TEWS &amp; USGS FDSN (asli). Laporan lapangan Edge Node BPBD,
+            populasi, dan indeks risiko wilayah NTT merupakan data sintetis berlabel untuk simulasi praktikum.
+          </span>
+        </div>
+        <div class="banner banner-error hidden" id="error-banner">
+          <strong>Gagal memuat data:</strong> <span id="error-banner-text"></span>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           SECTION 1: RINGKASAN METRIK & STATUS LAYER MEDALLION (SECTION BOX)
+           ================================================================= -->
+      <section class="section-block" id="sec-overview">
+        <div class="section-header">
+          <div>
+            <span class="section-kicker">01 · RINGKASAN EKSEKUTIF &amp; ALUR DATA</span>
+            <h2>Metrik Operasional &amp; Status Layer Medallion</h2>
+          </div>
+          <span class="status-chip" id="gate-m3-chip">Gerbang M3: …</span>
+        </div>
+
+        <!-- Integrated KPI Strip -->
+        <div class="kpi-strip">
+          <article class="kpi-box accent-primary">
+            <span class="kpi-label">Prioritas Tertinggi</span>
+            <strong class="kpi-value" id="kpi-top-wilayah">—</strong>
+            <span class="kpi-meta" id="kpi-top-skor">Skor: —</span>
+          </article>
+          <article class="kpi-box accent-danger">
+            <span class="kpi-label">Jiwa Terdampak</span>
+            <strong class="kpi-value" id="kpi-jiwa">—</strong>
+            <span class="kpi-meta">Akumulasi laporan aktif</span>
+          </article>
+          <article class="kpi-box accent-warn">
+            <span class="kpi-label">Akses Jalan Putus</span>
+            <strong class="kpi-value" id="kpi-jalan-putus">—</strong>
+            <span class="kpi-meta">Prioritas buka jalur</span>
+          </article>
+          <article class="kpi-box accent-info">
+            <span class="kpi-label">Gempa NTT (Jendela)</span>
+            <strong class="kpi-value" id="kpi-gempa">—</strong>
+            <span class="kpi-meta" id="kpi-jendela-label">30 hari terakhir</span>
+          </article>
+          <article class="kpi-box accent-ok">
+            <span class="kpi-label">Revisi ACID MERGE</span>
+            <strong class="kpi-value" id="kpi-revisi">—</strong>
+            <span class="kpi-meta" id="kpi-edge-aktif">Dari — laporan aktif</span>
+          </article>
+          <article class="kpi-box accent-slate">
+            <span class="kpi-label">Record Quarantine</span>
+            <strong class="kpi-value" id="kpi-quarantine">—</strong>
+            <span class="kpi-meta">Diisolasi beserta alasan</span>
+          </article>
+        </div>
+
+        <!-- Medallion Layer Section Boxes -->
+        <div class="medallion-grid" id="medallion-flow" aria-label="Status Layer Medallion"></div>
+      </section>
+
+      <!-- =================================================================
+           SECTION 2: PETA PENYEBARAN GEMPA INDONESIA -> ZOOM-IN NTT (LEAFLET)
+           ================================================================= -->
+      <section class="section-block" id="sec-map">
+        <div class="section-header">
+          <div>
+            <span class="section-kicker">02 · GEOSPASIAL INTERAKTIF (LEAFLET.JS)</span>
+            <h2>Peta Penyebaran Gempa Indonesia → Zoom-In Pusat Gempa NTT</h2>
+          </div>
+          <span class="pill pill-zoom" id="map-zoom-badge">Zoom 5 · Mode Ringkasan Indonesia</span>
+        </div>
+
+        <article class="section-box map-section-box">
+          <div class="map-toolbar">
+            <div class="map-btn-group">
+              <button type="button" class="btn btn-accent btn-sm" id="btn-focus-ntt">Fokus ke NTT</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-focus-indonesia">Lihat Indonesia</button>
+            </div>
+
+            <div class="map-filter-group">
+              <div class="pill-toggle-group" role="group" aria-label="Filter magnitudo peta">
+                <button type="button" class="pill-btn active" data-map-mag="0">Semua M</button>
+                <button type="button" class="pill-btn" data-map-mag="4">M ≥ 4.0</button>
+                <button type="button" class="pill-btn" data-map-mag="5">M ≥ 5.0</button>
+              </div>
+              <select id="map-source-filter" class="compact-select-sm" aria-label="Filter sumber gempa">
+                <option value="semua">Sumber: Semua</option>
+                <option value="BMKG">BMKG</option>
+                <option value="USGS">USGS</option>
+              </select>
+              <label class="toggle-check">
+                <input type="checkbox" id="toggle-ntt-regions" checked />
+                <span>Kab/Kota NTT</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="map-canvas-shell">
+            <div id="earthquake-map" class="leaflet-host" role="region" aria-label="Peta interaktif penyebaran gempa Indonesia dan NTT"></div>
+            <div class="map-hint-overlay" id="map-hint-overlay">
+              Perbesar peta (Zoom ≥ 7) atau klik <strong>Fokus ke NTT</strong> untuk melihat titik pusat gempa NTT secara detail.
+            </div>
+          </div>
+
+          <div class="map-footer-bar">
+            <div class="map-legend">
+              <span class="legend-item"><i class="dot dot-focus"></i>Batas Studi Kasus NTT</span>
+              <span class="legend-item"><i class="dot dot-mag-low"></i>M &lt; 4.0</span>
+              <span class="legend-item"><i class="dot dot-mag-mid"></i>M 4.0 – 4.9</span>
+              <span class="legend-item"><i class="dot dot-mag-high"></i>M ≥ 5.0</span>
+              <span class="legend-item"><i class="dot dot-region"></i>Pusat Kab/Kota NTT</span>
+            </div>
+            <div class="map-stats-inline" id="map-stats-inline">Memuat data geospasial…</div>
+          </div>
+        </article>
+      </section>
+
+      <!-- =================================================================
+           SECTION 3: PANEL MODULAR GOLD (PRIORITAS, FASILITAS, BANTUAN)
+           ================================================================= -->
+      <section class="section-block" id="sec-gold">
+        <div class="section-header">
+          <div>
+            <span class="section-kicker">03 · LAPISAN GOLD — KEPUTUSAN OPERASIONAL</span>
+            <h2>Panel Prioritas Wilayah, Akses Fasilitas &amp; Rekap Bantuan NTT</h2>
+          </div>
+          <span class="meta-caption" id="gold-filter-summary">Menampilkan semua data Gold</span>
+        </div>
+
+        <!-- Unified Gold Filter Strip -->
+        <div class="section-box filter-box" role="region" aria-label="Filter Data Gold">
+          <div class="filter-grid">
+            <div class="filter-field">
+              <label for="filter-wilayah">Wilayah NTT</label>
+              <select id="filter-wilayah">
+                <option value="">Semua Kabupaten/Kota</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="filter-search">Pencarian Cepat</label>
+              <input type="search" id="filter-search" placeholder="Cari Manggarai, Ende, Kupang…" />
+            </div>
+            <div class="filter-field">
+              <label for="filter-status-akses">Status Akses Jalan</label>
+              <select id="filter-status-akses">
+                <option value="semua">Semua Status</option>
+                <option value="putus">Ada Jalan Putus</option>
+                <option value="terbatas">Ada Jalan Terbatas</option>
+                <option value="lancar">Lancar / Tanpa Putus</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="filter-fasilitas">Jenis Fasilitas</label>
+              <select id="filter-fasilitas">
+                <option value="semua">Semua Fasilitas</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="filter-kebutuhan">Kebutuhan Bantuan</label>
+              <select id="filter-kebutuhan">
+                <option value="semua">Semua Kebutuhan</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="sort-prioritas">Urutkan Prioritas</label>
+              <select id="sort-prioritas">
+                <option value="skor_prioritas">Skor Prioritas</option>
+                <option value="jiwa_terdampak">Jiwa Terdampak</option>
+                <option value="jalan_putus">Jalan Putus</option>
+                <option value="jumlah_gempa">Jumlah Gempa</option>
+                <option value="mag_maks">Magnitudo Maks</option>
+                <option value="nama_wilayah">Nama Wilayah (A–Z)</option>
+              </select>
+            </div>
+            <div class="filter-field filter-action">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-filter">Reset Filter</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Integrated Bento Grid of Gold Section Boxes -->
+        <div class="gold-bento">
+          <!-- Box 1: Prioritas Area NTT (Visual Ranked Progress List + Table Toggle) -->
+          <article class="section-box bento-main">
+            <div class="box-header">
+              <div>
+                <h3>Prioritas Area NTT (<code>gold_prioritas_area</code>)</h3>
+                <p>Klik tombol lokasi untuk langsung memusatkan peta ke kabupaten/kota terkait.</p>
+              </div>
+              <div class="box-header-right">
+                <span class="badge-count" id="count-prioritas">0 wilayah</span>
+                <div class="pill-toggle-group" role="tablist" aria-label="Mode tampilan prioritas">
+                  <button type="button" class="pill-btn active" data-prio-view="cards" aria-selected="true">Kartu Skor</button>
+                  <button type="button" class="pill-btn" data-prio-view="table" aria-selected="false">Tabel</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="priority-meter-list" id="priority-meter-list"></div>
+
+            <div class="table-responsive hidden" id="priority-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Wilayah NTT</th>
+                    <th class="num">Gempa</th>
+                    <th class="num">Mag Maks</th>
+                    <th class="num">Jalan Putus</th>
+                    <th class="num">Jiwa Terdampak</th>
+                    <th class="num">Skor</th>
+                    <th>Peta</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-prioritas"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- Box 2 & 3 Stack: Akses Fasilitas + Rekap Bantuan -->
+          <div class="bento-side-stack">
+            <article class="section-box">
+              <div class="box-header">
+                <div>
+                  <h3>Status Akses Fasilitas (<code>gold_status_akses_fasilitas</code>)</h3>
+                  <p>Proporsi akses Putus / Terbatas / Lancar per fasilitas vital.</p>
+                </div>
+                <span class="badge-count" id="count-akses">0 baris</span>
+              </div>
+              <div class="facility-meter-list" id="facility-meter-list"></div>
+              <details class="inline-table-toggle" id="details-akses-table">
+                <summary>Lihat tabel detail akses fasilitas</summary>
+                <div class="table-responsive table-scroll-sm">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Wilayah</th>
+                        <th>Fasilitas</th>
+                        <th class="num">Putus</th>
+                        <th class="num">Terbatas</th>
+                        <th class="num">Lancar</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbody-akses"></tbody>
+                  </table>
+                </div>
+              </details>
+            </article>
+
+            <article class="section-box">
+              <div class="box-header">
+                <div>
+                  <h3>Rekap Kebutuhan Bantuan (<code>gold_rekap_bantuan</code>)</h3>
+                  <p>Distribusi jiwa terdampak dan jumlah laporan per kategori logistik.</p>
+                </div>
+                <span class="badge-count" id="count-bantuan">0 baris</span>
+              </div>
+              <div class="aid-box-grid" id="aid-box-grid"></div>
+              <details class="inline-table-toggle" id="details-bantuan-table">
+                <summary>Lihat tabel detail rekap bantuan</summary>
+                <div class="table-responsive table-scroll-sm">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Wilayah</th>
+                        <th>Kebutuhan</th>
+                        <th class="num">Laporan</th>
+                        <th class="num">Jiwa Terdampak</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbody-bantuan"></tbody>
+                  </table>
+                </div>
+              </details>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- =================================================================
+           SECTION 4: AUDIT KUALITAS DATA (QUARANTINE) & ACID _delta_log
+           ================================================================= -->
+      <section class="section-block" id="sec-audit">
+        <div class="section-header">
+          <div>
+            <span class="section-kicker">04 · KUALITAS DATA &amp; KEANDALAN STORAGE</span>
+            <h2>Audit <code>silver_quarantine</code>, Transaksi <code>_delta_log</code> &amp; Eksperimen E1–E6</h2>
+          </div>
+        </div>
+
+        <div class="audit-grid">
+          <!-- Quarantine Section Box -->
+          <article class="section-box">
+            <div class="box-header">
+              <div>
+                <h3>Panel Kualitas Data (<code>silver_quarantine</code>)</h3>
+                <p>Record bermasalah diisolasi beserta alasan &amp; payload ringkas (klik alasan untuk filter).</p>
+              </div>
+              <span class="badge-count badge-danger" id="count-quarantine">0 record</span>
+            </div>
+
+            <div class="reason-meter-list" id="quarantine-meter-list"></div>
+
+            <div class="sub-filter-row">
+              <select id="filter-q-alasan" aria-label="Filter alasan quarantine">
+                <option value="semua">Semua Alasan</option>
+              </select>
+              <select id="filter-q-jenis" aria-label="Filter jenis record quarantine">
+                <option value="semua">Semua Jenis Record</option>
+              </select>
+            </div>
+
+            <div class="table-responsive table-scroll-md">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Jenis</th>
+                    <th>Record ID</th>
+                    <th>Alasan</th>
+                    <th>Sumber</th>
+                    <th>Payload / Jumlah</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-quarantine"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <!-- Delta Log & Time Travel Section Box -->
+          <article class="section-box">
+            <div class="box-header">
+              <div>
+                <h3>Audit ACID &amp; <code>MERGE</code> (<code>_delta_log</code>)</h3>
+                <p>Jejak commit atomik dan bukti Time Travel <code>VERSION AS OF</code>.</p>
+              </div>
+              <select id="select-delta-table" class="compact-select-sm" aria-label="Pilih tabel Delta"></select>
+            </div>
+
+            <div class="delta-meta-strip" id="delta-meta-strip"></div>
+            <div class="commit-timeline" id="commit-timeline"></div>
+
+            <div class="timetravel-box" id="timetravel-box">
+              <div class="tt-header">
+                <h4>Time Travel Diff (<code>VERSION AS OF 0</code> → Versi Kini)</h4>
+                <span class="pill pill-accent" id="tt-report-id">—</span>
+              </div>
+              <div class="tt-grid" id="tt-grid"></div>
+              <p class="tt-note" id="tt-note"></p>
+            </div>
+          </article>
+        </div>
+
+        <!-- Compact E1-E6 Storage Experiments Strip -->
+        <div class="exp-strip" id="exp-grid"></div>
+      </section>
+
+      <!-- =================================================================
+           SECTION 5: HISTORY LOG MONITORING (PEMBARUAN DATA & KUNJUNGAN)
+           ================================================================= -->
+      <section class="section-block" id="sec-history">
+        <div class="section-header">
+          <div>
+            <span class="section-kicker">05 · MONITORING OPERASIONAL &amp; AUDIT AKSES</span>
+            <h2>History Log — Pembaruan Data &amp; Kunjungan Website</h2>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-logs">Segarkan Log</button>
+        </div>
+
+        <!-- History Summary Strip -->
+        <div class="history-kpi-grid">
+          <article class="kpi-box accent-primary">
+            <span class="kpi-label">Total Kunjungan Website</span>
+            <strong class="kpi-value" id="hist-total-visits">—</strong>
+            <span class="kpi-meta" id="hist-visits-24h">24 jam terakhir: —</span>
+          </article>
+          <article class="kpi-box accent-info">
+            <span class="kpi-label">Kunjungan Terakhir</span>
+            <strong class="kpi-value kpi-value-sm" id="hist-last-visit">—</strong>
+            <span class="kpi-meta" id="hist-unique-clients">Klien unik: —</span>
+          </article>
+          <article class="kpi-box accent-ok">
+            <span class="kpi-label">Log Pembaruan Data</span>
+            <strong class="kpi-value" id="hist-total-updates">—</strong>
+            <span class="kpi-meta">Commit _delta_log &amp; sinkronisasi</span>
+          </article>
+          <article class="kpi-box accent-warn">
+            <span class="kpi-label">Pembaruan Data Terakhir</span>
+            <strong class="kpi-value kpi-value-sm" id="hist-last-update">—</strong>
+            <span class="kpi-meta" id="hist-storage-mode">Mode penyimpanan: —</span>
+          </article>
+        </div>
+
+        <!-- History Log Unified Box -->
+        <article class="section-box">
+          <div class="history-toolbar">
+            <div class="pill-toggle-group" role="tablist" aria-label="Filter kategori history log">
+              <button type="button" class="pill-btn active" data-log-filter="all" aria-selected="true">Semua Log</button>
+              <button type="button" class="pill-btn" data-log-filter="data" aria-selected="false">Pembaruan Data &amp; Storage</button>
+              <button type="button" class="pill-btn" data-log-filter="visit" aria-selected="false">Kunjungan Website</button>
+            </div>
+            <div class="history-search-wrap">
+              <input type="search" id="history-search" placeholder="Cari tabel, operasi, path, atau browser…" />
+              <span class="badge-count" id="count-history-logs">0 entri</span>
+            </div>
+          </div>
+
+          <div class="table-responsive table-scroll-lg">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Kategori</th>
+                  <th>Waktu (Lokal)</th>
+                  <th>Target / Path / Tabel</th>
+                  <th>Status / Operasi</th>
+                  <th>Ringkasan &amp; Metadata Aman</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-history-logs"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <footer class="site-footer" id="site-footer">
+      <div class="container footer-inner">
+        <span>Praktikum Big Data — Data Storage · Kelompok 2 (S2) · Server Lab SKJ (<code>/pabd-kel2/</code>)</span>
+        <span id="footer-timestamp">Diperbarui: —</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Leaflet lokal (fallback CDN jika perlu) -->
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

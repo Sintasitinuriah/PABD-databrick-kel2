@@ -21,5 +21,33 @@ services:
     mem_limit: 4g
     shm_size: 1g
 
+  pabd-dashboard:
+    build:
+      context: ../serving
+      dockerfile: Dockerfile
+    container_name: pabd-kel2-dashboard
+    restart: unless-stopped
+    ports:
+      - "${DASHBOARD_PORT:-8082}:8000"
+    volumes:
+      # Volume Delta Lake di-mount read-only (:ro) agar serving layer tidak pernah memodifikasi tabel
+      - delta_data:/delta:ro
+      # Folder bukti/ & data/ di-mount read-only sebagai fallback ringkasan & titik gempa peta
+      - ../bukti:/app/bukti:ro
+      - ../data:/app/data:ro
+      # Volume persisten khusus SQLite history log kunjungan website agar tidak hilang saat restart
+      - dashboard_logs:/app/logs
+    environment:
+      ROOT_PATH: "${ROOT_PATH:-/pabd-kel2}"
+      DELTA_ROOT: "/delta"
+      BUKTI_DIR: "/app/bukti"
+      DATA_DIR: "/app/data"
+      SNAPSHOT_PATH: "/app/static/data/snapshot.json"
+      LOG_DB_PATH: "/app/logs/monitoring.db"
+      CACHE_TTL_SECONDS: "${CACHE_TTL_SECONDS:-15}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-*}"
+    mem_limit: 512m
+
 volumes:
   delta_data:
+  dashboard_logs:

@@ -4,17 +4,21 @@ data/*.csv
 data/*.json
 data/*.parquet
 !data/MANIFEST.json
+data.rar
 
-# Lingkungan Spark / Jupyter
+# Lingkungan Spark / Jupyter / Python
 .ipynb_checkpoints/
 __pycache__/
 *.pyc
+.venv/
 spark-warehouse/
 metastore_db/
 derby.log
 
-# Sementara
+
+# Sementara & log runtime lokal
 *.tmp
 *.bak
 ~$*
 *.pptx.tmp
+serving/logs/
