@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- repo1.maven.org tidak bisa di-resolve di jaringan ini; mirror Aliyun terbukti
-     melayani artifact io.delta. Ivy diarahkan hanya ke sini agar tidak menunggu
-     timeout DNS resolver default. -->
+<!-- Ivy mencoba Maven Central dulu, lalu mirror Aliyun sebagai cadangan. -->
 <ivysettings>
-  <settings defaultResolver="aliyun"/>
+  <settings defaultResolver="utama"/>
   <resolvers>
-    <ibiblio name="aliyun" m2compatible="true" root="https://maven.aliyun.com/repository/public"/>
+    <chain name="utama" returnFirst="true">
+      <ibiblio name="central" m2compatible="true" root="https://repo1.maven.org/maven2/"/>
+      <ibiblio name="aliyun" m2compatible="true" root="https://maven.aliyun.com/repository/public"/>
+    </chain>
   </resolvers>
 </ivysettings>

@@ -32,4 +32,24 @@ docker exec delta-lake-lab bash -lc "cd /workspace && /usr/bin/python3.10 lokal/
 ```
 File output tersimpan di `serving/static/data/snapshot.json` dan dapat disajikan langsung oleh Nginx tanpa container backend.
 
+### Integrasi Portal Gempa NTT (`/api/v1`)
+Serving layer juga menyediakan API publik `/api/v1` sesuai kontrak portal Gempa NTT (`Gempa-NTT/docs/openapi.json`). Kode adapternya ada di `serving/app/public_api.py`. Endpoint lama `/api/*` dan dashboard statis tidak berubah.
+
+| Endpoint | Sumber tabel |
+| --- | --- |
+| `/overview`, `/earthquakes`, `/earthquakes/{id}`, `/earthquakes/map`, `/earthquakes/statistics`, `/earthquakes/export` | `silver.gempa_tervalidasi` (BMKG + USGS) |
+| `/impact` | `gold.prioritas_area`, `gold.status_akses_fasilitas`, `gold.rekap_bantuan` |
+
+1. Bangun tabel Delta, lalu jalankan serving:
+   ```bash
+   docker exec delta-lake-lab bash -lc "cd /workspace && /usr/bin/python3.10 lokal/pipeline_medallion.py --lapisan semua"
+   docker compose -f lokal/docker-compose.yml up -d --build pabd-dashboard
+   ```
+   Cek `http://127.0.0.1:8082/api/v1/overview?scope=id`.
+2. Di folder Gempa-NTT, isi `.env` dengan `API_UPSTREAM=http://host.docker.internal:8082`, lalu jalankan `docker compose up -d --build web`.
+
+Catatan data: laporan lapangan dan populasi wilayah di repo ini sintetis, jadi `/impact` melaporkan `reports.status = "simulation"` dan `population = null`. Portal publik akan menampilkan daftar wilayah dan jumlah gempa, tetapi menyembunyikan skor, akses fasilitas, dan kebutuhan sampai Gold dibangun dari laporan resmi. Bila tabel Delta belum ada, katalog memakai berkas mentah di `data/` dengan `meta.partial = true`.
+
+Uji adapter tanpa Spark: `cd serving && python -m unittest tests.test_public_api`.
+
 Lihat panduan lengkap deploy Server Lab SKJ di [`lokal/README_DEPLOY_SKJ.md`](lokal/README_DEPLOY_SKJ.md).

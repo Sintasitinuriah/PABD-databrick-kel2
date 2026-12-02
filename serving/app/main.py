@@ -1,6 +1,7 @@
 """FastAPI Serving Layer untuk Dashboard Lakehouse Mitigasi Gempa NTT (Kelompok 2)."""
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.config import Settings
 from app.delta_reader import LakehouseRepository
+from app.public_api import create_public_api
 from app.visit_logger import VisitLogStore
 
 STATIC_IGNORE_PREFIXES = ("/css/", "/js/", "/vendor/", "/static/", "/favicon")
@@ -60,6 +62,13 @@ def _extract_client_ip(request: Request) -> str:
 class VisitEventPayload(BaseModel):
     section: str = Field(..., min_length=1, max_length=64, description="Nama section/tab yang dibuka")
     path: str = Field(default="/", max_length=180, description="Path halaman atau sub-path")
+
+
+def _warm_public_api(public_api: Any) -> None:
+    try:
+        public_api.state.store.get()
+    except Exception:
+        pass  # Request berikutnya akan mencoba lagi dan mengembalikan 503 bila tetap gagal.
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -490,6 +499,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "visit_logs": normalized_visits[:limit],
             "combined_logs": combined,
         }
+
+    # API publik /api/v1 untuk portal Gempa NTT (kontrak Gempa-NTT/docs/openapi.json).
+    # Wajib di-mount sebelum StaticFiles "/" agar tidak tertangkap sebagai berkas statis.
+    public_api = create_public_api(cfg, repo)
+    application.mount("/api/v1", public_api, name="public-api-v1")
+    application.state.public_api = public_api
+    if repo.resolve_delta_path("silver", "gempa_tervalidasi") is not None:
+        # Panaskan cache di latar belakang supaya request pertama dari portal tidak melewati batas 8 detik.
+        threading.Thread(target=_warm_public_api, args=(public_api,), daemon=True).start()
 
     # Mount static assets:
     # 1) /static untuk kompatibilitas path eksplisit
